@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crop Identifier</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loading-spinner {
+            border: 3px solid #f3f4f6;
+            border-top: 3px solid #5D5CDE;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #5D5CDE 0%, #7C3AED 100%);
+        }
+        .crop-card {
+            transition: all 0.3s ease;
+            border-left: 4px solid #5D5CDE;
+        }
+        .crop-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(93, 92, 222, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <div class="gradient-bg text-white p-6 rounded-2xl mb-6">
+                <h1 class="text-3xl font-bold mb-2">🌾 Crop Identifier</h1>
+                <p class="text-lg opacity-90">AI-powered crop recognition for Rabi & Kharif seasons</p>
+            </div>
+        </div>
+
+        <!-- Upload Section -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-4">Upload or Capture Image</h2>
+            
+            <div class="grid md:grid-cols-2 gap-4 mb-6">
+                <div>
+                    <label for="imageUpload" class="block w-full p-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer hover:border-purple-400 transition-colors text-center">
+                        <div class="space-y-2">
+                            <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                                <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                            <div class="text-sm text-gray-600 dark:text-gray-400">
+                                <span class="font-medium text-purple-600">Click to upload</span> or drag and drop
+                            </div>
+                        </div>
+                    </label>
+                    <input id="imageUpload" type="file" accept="image/*" class="hidden">
+                </div>
+                
+                <div>
+                    <button id="cameraBtn" class="w-full p-4 bg-gradient-to-r from-purple-500 to-indigo-600 text-white rounded-lg hover:from-purple-600 hover:to-indigo-700 transition-all duration-200 flex items-center justify-center space-x-2">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                        <span>Use Camera</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Camera Section -->
+            <div id="cameraSection" class="hidden mb-6">
+                <div class="relative">
+                    <video id="video" autoplay playsinline class="w-full max-w-md mx-auto rounded-lg"></video>
+                    <div class="text-center mt-4 space-x-4">
+                        <button id="captureBtn" class="px-6 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors">
+                            📸 Capture
+                        </button>
+                        <button id="stopCameraBtn" class="px-6 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors">
+                            ⏹️ Stop
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Image Preview -->
+            <div id="imagePreview" class="hidden text-center mb-6">
+                <img id="previewImg" class="max-w-full max-h-64 mx-auto rounded-lg shadow-lg">
+                <div class="mt-4">
+                    <button id="analyzeBtn" class="px-8 py-3 gradient-bg text-white rounded-lg hover:opacity-90 transition-opacity font-semibold">
+                        🔍 Analyze Crop
+                    </button>
+                </div>
+            </div>
+
+            <!-- Loading -->
+            <div id="loading" class="hidden text-center">
+                <div class="loading-spinner mx-auto mb-4"></div>
+                <p class="text-gray-600 dark:text-gray-400">Analyzing your image...</p>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div id="results" class="hidden bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6">
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-6">🎯 Identification Results</h2>
+            <div id="cropResults"></div>
+        </div>
+
+        <!-- Info Section -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6 mt-8">
+            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-4">📚 About Crop Seasons</h2>
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="crop-card bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900 dark:to-emerald-900 p-4 rounded-lg">
+                    <h3 class="font-semibold text-green-800 dark:text-green-200 mb-2">🌾 Rabi Crops (Winter Season)</h3>
+                    <p class="text-sm text-green-700 dark:text-green-300 mb-2">Sown: October-December | Harvested: March-May</p>
+                    <p class="text-xs text-green-600 dark:text-green-400">Examples: Wheat, Barley, Peas, Gram, Mustard</p>
+                </div>
+                <div class="crop-card bg-gradient-to-br from-blue-50 to-cyan-50 dark:from-blue-900 dark:to-cyan-900 p-4 rounded-lg">
+                    <h3 class="font-semibold text-blue-800 dark:text-blue-200 mb-2">🌱 Kharif Crops (Monsoon Season)</h3>
+                    <p class="text-sm text-blue-700 dark:text-blue-300 mb-2">Sown: June-July | Harvested: September-October</p>
+                    <p class="text-xs text-blue-600 dark:text-blue-400">Examples: Rice, Cotton, Sugarcane, Maize, Pulses</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Dark mode detection
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            document.documentElement.classList.add('dark');
+        }
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', event => {
+            if (event.matches) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        });
+
+        let model;
+        let stream;
+        const modelURL = 'https://teachablemachine.withgoogle.com/models/c9a1KZjhZ/';
+
+        // Comprehensive crop information database
+        const cropDatabase = {
+            'wheat': {
+                name: 'Wheat',
+                season: 'Rabi',
+                origin: 'Middle East (Fertile Crescent)',
+                sowingTime: 'October - December',
+                harvestTime: 'March - May',
+                climate: 'Cool and moist growing season, warm and dry harvesting season',
+                soilType: 'Well-drained loamy soil',
+                majorProducers: 'China, India, Russia, USA',
+                nutritionalValue: 'Rich in carbohydrates, protein, fiber, B vitamins',
+                uses: 'Bread, pasta, cereals, flour',
+                icon: '🌾'
+            },
+            'rice': {
+                name: 'Rice',
+                season: 'Kharif',
+                origin: 'Asia (China and India)',
+                sowingTime: 'June - July',
+                harvestTime: 'September - October',
+                climate: 'Hot and humid with abundant rainfall',
+                soilType: 'Clayey soil that can retain water',
+                majorProducers: 'China, India, Indonesia, Bangladesh',
+                nutritionalValue: 'High in carbohydrates, low in fat, source of protein',
+                uses: 'Staple food, rice flour, rice wine, animal feed',
+                icon: '🍚'
+            },
+            'cotton': {
+                name: 'Cotton',
+                season: 'Kharif',
+                origin: 'India and Peru',
+                sowingTime: 'April - June',
+                harvestTime: 'October - January',
+                climate: 'Hot and humid climate with moderate rainfall',
+                soilType: 'Well-drained black cotton soil',
+                majorProducers: 'China, India, USA, Brazil',
+                nutritionalValue: 'Not a food crop - fiber crop',
+                uses: 'Textiles, clothing, medical supplies, cottonseed oil',
+                icon: '🌿'
+            },
+            'maize': {
+                name: 'Maize (Corn)',
+                season: 'Kharif',
+                origin: 'Mexico',
+                sowingTime: 'June - July',
+                harvestTime: 'September - November',
+                climate: 'Warm climate with moderate rainfall',
+                soilType: 'Well-drained fertile soil',
+                majorProducers: 'USA, China, Brazil, Argentina',
+                nutritionalValue: 'Rich in carbohydrates, vitamin C, magnesium',
+                uses: 'Food grain, animal feed, corn oil, ethanol',
+                icon: '🌽'
+            },
+            'corn': {
+                name: 'Corn (Maize)',
+                season: 'Kharif',
+                origin: 'Mexico',
+                sowingTime: 'June - July',
+                harvestTime: 'September - November',
+                climate: 'Warm climate with moderate rainfall',
+                soilType: 'Well-drained fertile soil',
+                majorProducers: 'USA, China, Brazil, Argentina',
+                nutritionalValue: 'Rich in carbohydrates, vitamin C, magnesium',
+                uses: 'Food grain, animal feed, corn oil, ethanol',
+                icon: '🌽'
+            },
+            'barley': {
+                name: 'Barley',
+                season: 'Rabi',
+                origin: 'Middle East',
+                sowingTime: 'October - December',
+                harvestTime: 'March - May',
+                climate: 'Cool and dry climate',
+                soilType: 'Well-drained loamy soil',
+                majorProducers: 'Russia, Germany, France, Ukraine',
+                nutritionalValue: 'High in fiber, protein, vitamins and minerals',
+                uses: 'Malt production, animal feed, soups, bread',
+                icon: '🌾'
+            },
+            'sugarcane': {
+                name: 'Sugarcane',
+                season: 'Kharif',
+                origin: 'New Guinea',
+                sowingTime: 'February - April',
+                harvestTime: 'December - March',
+                climate: 'Hot and humid climate with heavy rainfall',
+                soilType: 'Deep, well-drained fertile soil',
+                majorProducers: 'Brazil, India, China, Thailand',
+                nutritionalValue: 'High in sucrose, source of energy',
+                uses: 'Sugar production, jaggery, ethanol, bagasse',
+                icon: '🎋'
+            },
+            'soybean': {
+                name: 'Soybean',
+                season: 'Kharif',
+                origin: 'East Asia',
+                sowingTime: 'June - July',
+                harvestTime: 'September - October',
+                climate: 'Warm climate with moderate rainfall',
+                soilType: 'Well-drained loamy soil',
+                majorProducers: 'USA, Brazil, Argentina, China',
+                nutritionalValue: 'High in protein, healthy fats, fiber',
+                uses: 'Oil production, tofu, soy milk, animal feed',
+                icon: '🫘'
+            },
+            'mustard': {
+                name: 'Mustard',
+                season: 'Rabi',
+                origin: 'Mediterranean region',
+                sowingTime: 'October - November',
+                harvestTime: 'February - March',
+                climate: 'Cool and dry climate',
+                soilType: 'Well-drained sandy loam soil',
+                majorProducers: 'Canada, India, China, Germany',
+                nutritionalValue: 'Rich in healthy fats, protein, fiber',
+                uses: 'Cooking oil, condiments, animal feed',
+                icon: '🌻'
+            },
+            'groundnut': {
+                name: 'Groundnut (Peanut)',
+                season: 'Kharif',
+                origin: 'South America',
+                sowingTime: 'June - July',
+                harvestTime: 'October - November',
+                climate: 'Warm climate with moderate rainfall',
+                soilType: 'Well-drained sandy loam soil',
+                majorProducers: 'China, India, USA, Nigeria',
+                nutritionalValue: 'High in protein, healthy fats, vitamins',
+                uses: 'Oil production, snacks, butter, animal feed',
+                icon: '🥜'
+            },
+            'peanut': {
+                name: 'Peanut (Groundnut)',
+                season: 'Kharif',
+                origin: 'South America',
+                sowingTime: 'June - July',
+                harvestTime: 'October - November',
+                climate: 'Warm climate with moderate rainfall',
+                soilType: 'Well-drained sandy loam soil',
+                majorProducers: 'China, India, USA, Nigeria',
+                nutritionalValue: 'High in protein, healthy fats, vitamins',
+                uses: 'Oil production, snacks, butter, animal feed',
+                icon: '🥜'
+            },
+            'sunflower': {
+                name: 'Sunflower',
+                season: 'Kharif',
+                origin: 'North America',
+                sowingTime: 'June - July',
+                harvestTime: 'October - November',
+                climate: 'Warm and sunny climate',
+                soilType: 'Well-drained fertile soil',
+                majorProducers: 'Russia, Ukraine, Argentina, Romania',
+                nutritionalValue: 'Rich in vitamin E, healthy fats',
+                uses: 'Oil production, seeds, animal feed, ornamental',
+                icon: '🌻'
+            },
+            'jute': {
+                name: 'Jute',
+                season: 'Kharif',
+                origin: 'Indian subcontinent',
+                sowingTime: 'April - June',
+                harvestTime: 'July - September',
+                climate: 'Hot and humid climate with heavy rainfall',
+                soilType: 'Alluvial soil in river deltas',
+                majorProducers: 'Bangladesh, India, China, Myanmar',
+                nutritionalValue: 'Not a food crop - fiber crop',
+                uses: 'Bags, ropes, carpets, textiles',
+                icon: '🪢'
+            },
+            'chickpea': {
+                name: 'Chickpea (Gram)',
+                season: 'Rabi',
+                origin: 'Middle East',
+                sowingTime: 'October - November',
+                harvestTime: 'February - April',
+                climate: 'Cool and dry climate',
+                soilType: 'Well-drained loamy soil',
+                majorProducers: 'India, Australia, Pakistan, Turkey',
+                nutritionalValue: 'High in protein, fiber, folate',
+                uses: 'Dal, flour, snacks, animal feed',
+                icon: '🫛'
+            },
+            'gram': {
+                name: 'Gram (Chickpea)',
+                season: 'Rabi',
+                origin: 'Middle East',
+                sowingTime: 'October - November',
+                harvestTime: 'February - April',
+                climate: 'Cool and dry climate',
+                soilType: 'Well-drained loamy soil',
+                majorProducers: 'India, Australia, Pakistan, Turkey',
+                nutritionalValue: 'High in protein, fiber, folate',
+                uses: 'Dal, flour, snacks, animal feed',
+                icon: '🫛'
+            }
+        };
+
+        // Crop keyword mapping for better matching
+        const cropKeywords = {
+            'wheat': ['wheat', 'triticum', 'grain'],
+            'rice': ['rice', 'paddy', 'oryza', 'dhan'],
+            'cotton': ['cotton', 'gossypium', 'fiber'],
+            'maize': ['maize', 'corn', 'zea', 'makka'],
+            'corn': ['corn', 'maize', 'zea', 'makka'],
+            'barley': ['barley', 'hordeum', 'jau'],
+            'sugarcane': ['sugarcane', 'cane', 'saccharum', 'ganna'],
+            'soybean': ['soybean', 'soya', 'glycine', 'soy'],
+            'mustard': ['mustard', 'rapeseed', 'sarson', 'brassica'],
+            'groundnut': ['groundnut', 'peanut', 'arachis', 'moongfali'],
+            'peanut': ['peanut', 'groundnut', 'arachis', 'moongfali'],
+            'sunflower': ['sunflower', 'helianthus', 'surajmukhi'],
+            'jute': ['jute', 'corchorus', 'pat'],
+            'chickpea': ['chickpea', 'gram', 'chana', 'cicer'],
+            'gram': ['gram', 'chickpea', 'chana', 'cicer']
+        };
+
+        // Function to find crop info with aggressive matching
+        function findCropInfo(className) {
+            console.log('🔍 Model detected:', className); // Enhanced debug log
+            
+            // Clean and normalize the class name
+            const originalName = className.toLowerCase().trim();
+            const cleanName = originalName
+                .replace(/[^a-z\s]/g, '') // Keep letters and spaces only
+                .replace(/\s+/g, ' ') // Normalize spaces
+                .trim();
+            
+            console.log('🧹 Cleaned name:', cleanName);
+            
+            // Strategy 1: Direct exact match
+            if (cropDatabase[originalName]) {
+                console.log('✅ Found exact match for:', originalName);
+                return cropDatabase[originalName];
+            }
+            
+            // Strategy 2: Match against crop keywords
+            for (const [cropKey, keywords] of Object.entries(cropKeywords)) {
+                for (const keyword of keywords) {
+                    if (cleanName.includes(keyword) || originalName.includes(keyword)) {
+                        console.log('✅ Found keyword match:', keyword, '→', cropKey);
+                        return cropDatabase[cropKey];
+                    }
+                }
+            }
+            
+            // Strategy 3: Reverse keyword matching (check if crop name contains any part of the detected name)
+            const words = cleanName.split(/\s+/);
+            for (const word of words) {
+                if (word.length >= 3) { // Only check meaningful words
+                    for (const [cropKey, keywords] of Object.entries(cropKeywords)) {
+                        for (const keyword of keywords) {
+                            if (keyword.includes(word) || word.includes(keyword)) {
+                                console.log('✅ Found reverse match:', word, '↔', keyword, '→', cropKey);
+                                return cropDatabase[cropKey];
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Strategy 4: Fuzzy matching - check if any database key is similar
+            for (const [key, value] of Object.entries(cropDatabase)) {
+                if (cleanName.includes(key) || key.includes(cleanName) || 
+                    originalName.includes(key) || key.includes(originalName)) {
+                    console.log('✅ Found fuzzy match:', key);
+                    return value;
+                }
+            }
+            
+            // Strategy 5: Word-level fuzzy matching
+            for (const word of words) {
+                if (word.length >= 3) {
+                    for (const [key, value] of Object.entries(cropDatabase)) {
+                        if (word.includes(key) || key.includes(word)) {
+                            console.log('✅ Found word-level match:', word, '↔', key);
+                            return value;
+                        }
+                    }
+                }
+            }
+            
+            console.log('❌ No match found for:', className);
+            
+            // Return default if no match found
+            return {
+                name: className,
+                season: 'Unknown',
+                origin: 'Information not available in database',
+                sowingTime: 'Data not available',
+                harvestTime: 'Data not available',
+                climate: 'Information not available',
+                soilType: 'Data not available',
+                majorProducers: 'Information not available',
+                nutritionalValue: 'Data not available',
+                uses: 'Information not available',
+                icon: '🌱'
+            };
+        }
+
+        // Load the model
+        async function loadModel() {
+            try {
+                model = await tmImage.load(modelURL + 'model.json', modelURL + 'metadata.json');
+                console.log('Model loaded successfully');
+            } catch (error) {
+                console.error('Error loading model:', error);
+                showCustomAlert('Unable to load the AI model. Please check your internet connection and try again.');
+            }
+        }
+
+        // Custom alert function
+        function showCustomAlert(message) {
+            const modal = document.createElement('div');
+            modal.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-lg max-w-sm w-full mx-4">
+                    <p class="text-gray-700 dark:text-gray-300 mb-4">${message}</p>
+                    <div class="flex justify-end">
+                        <button class="px-4 py-2 bg-purple-500 text-white hover:bg-purple-600 rounded" onclick="this.closest('.fixed').remove()">OK</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        // Image upload handler
+        document.getElementById('imageUpload').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = document.getElementById('previewImg');
+                    img.src = e.target.result;
+                    document.getElementById('imagePreview').classList.remove('hidden');
+                    document.getElementById('results').classList.add('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Camera functionality
+        document.getElementById('cameraBtn').addEventListener('click', async function() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                const video = document.getElementById('video');
+                video.srcObject = stream;
+                document.getElementById('cameraSection').classList.remove('hidden');
+            } catch (error) {
+                showCustomAlert('Unable to access camera. Please check permissions and try again.');
+            }
+        });
+
+        document.getElementById('captureBtn').addEventListener('click', function() {
+            const video = document.getElementById('video');
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0);
+            
+            const img = document.getElementById('previewImg');
+            img.src = canvas.toDataURL();
+            document.getElementById('imagePreview').classList.remove('hidden');
+            document.getElementById('results').classList.add('hidden');
+        });
+
+        document.getElementById('stopCameraBtn').addEventListener('click', function() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            document.getElementById('cameraSection').classList.add('hidden');
+        });
+
+        // Analyze button
+        document.getElementById('analyzeBtn').addEventListener('click', async function() {
+            if (!model) {
+                showCustomAlert('AI model is still loading. Please wait a moment and try again.');
+                return;
+            }
+
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('results').classList.add('hidden');
+
+            try {
+                const img = document.getElementById('previewImg');
+                const predictions = await model.predict(img);
+                
+                // Sort predictions by confidence
+                predictions.sort((a, b) => b.probability - a.probability);
+                
+                // Log predictions for debugging
+                console.log('Model predictions:', predictions);
+                
+                displayResults(predictions);
+            } catch (error) {
+                console.error('Error during prediction:', error);
+                showCustomAlert('Error analyzing the image. Please try again.');
+            } finally {
+                document.getElementById('loading').classList.add('hidden');
+            }
+        });
+
+        function displayResults(predictions) {
+            const resultsDiv = document.getElementById('cropResults');
+            resultsDiv.innerHTML = '';
+
+            predictions.forEach((prediction, index) => {
+                const confidence = (prediction.probability * 100).toFixed(1);
+                const cropInfo = findCropInfo(prediction.className);
+
+                const isTopPrediction = index === 0;
+                const cardClass = isTopPrediction ? 'border-2 border-purple-400 bg-gradient-to-br from-purple-50 to-indigo-50 dark:from-purple-900 dark:to-indigo-900' : 'border border-gray-200 dark:border-gray-700';
+
+                resultsDiv.innerHTML += `
+                    <div class="${cardClass} rounded-lg p-6 mb-4">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center space-x-3">
+                                <span class="text-3xl">${cropInfo.icon}</span>
+                                <div>
+                                    <h3 class="text-xl font-bold text-gray-800 dark:text-white">${cropInfo.name}</h3>
+                                    <p class="text-sm text-gray-600 dark:text-gray-400">${cropInfo.season} Crop</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-2xl font-bold text-purple-600 dark:text-purple-400">${confidence}%</div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400">Confidence</div>
+                            </div>
+                        </div>
+                        
+                        ${isTopPrediction ? `
+                        <div class="grid md:grid-cols-2 gap-4 text-sm">
+                            <div class="space-y-2">
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Origin:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.origin}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Sowing Time:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.sowingTime}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Harvest Time:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.harvestTime}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Climate:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.climate}</span></div>
+                            </div>
+                            <div class="space-y-2">
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Soil Type:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.soilType}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Major Producers:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.majorProducers}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Nutritional Value:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.nutritionalValue}</span></div>
+                                <div><span class="font-medium text-gray-700 dark:text-gray-300">Uses:</span> <span class="text-gray-600 dark:text-gray-400">${cropInfo.uses}</span></div>
+                            </div>
+                        </div>
+                        ` : ''}
+                        ${prediction.className !== cropInfo.name ? `<div class="mt-2 text-xs text-gray-500">Model detected: "${prediction.className}"</div>` : ''}
+                    </div>
+                `;
+            });
+
+            document.getElementById('results').classList.remove('hidden');
+        }
+
+        // Load model on page load
+        loadModel();
+    </script>
+</body>
+</html>
